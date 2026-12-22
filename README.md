@@ -1,7 +1,7 @@
 # rabcl_m5
 [![CI](https://github.com/rabbits-robotics/rabcl_m5/actions/workflows/ci.yml/badge.svg)](https://github.com/rabbits-robotics/rabcl_m5/actions/workflows/ci.yml)
 
-Rabbits Common Library for M5Stack。M5Stack の製品（本体）の中の配線と IC に依る処理（製品のピンの表、電源の初期化、周辺回路の電源とリセット）を、各ファームウェアから同じ形で使えるようにする ESP-IDF コンポーネント。
+Rabbits Common Library for M5Stack。M5Stack の製品（本体）の中の配線と IC に依る処理（製品のピンの表、電源の初期化、周辺回路の電源とリセット、液晶とタッチの初期化）を、各ファームウェアから同じ形で使えるようにする ESP-IDF コンポーネント。
 ESP-IDF 5.5（PlatformIO + [pioarduino](https://github.com/pioarduino/platform-espressif32)）で使う。
 
 ## 構成
@@ -9,7 +9,7 @@ ESP-IDF 5.5（PlatformIO + [pioarduino](https://github.com/pioarduino/platform-e
 | ディレクトリ | 内容 |
 |---|---|
 | `include/rabcl_m5/製品名/` / `src/製品名/` | ライブラリ本体（下の表）。製品ごとに、ディレクトリと名前空間（`rabcl_m5::製品名`）を分ける |
-| `third_party/` | M5Stack のライブラリ（[M5PM1](https://github.com/m5stack/M5PM1)、[M5IOE1](https://github.com/m5stack/M5IOE1)）。submodule で版を固定している。製品の IC のドライバの写し（`esp_lcd_touch_cst3xx`。製品の出荷時ファームウェアに同梱のもの、Apache-2.0）も、ここに置く |
+| `third_party/` | M5Stack のライブラリ（[M5PM1](https://github.com/m5stack/M5PM1)、[M5IOE1](https://github.com/m5stack/M5IOE1)）。submodule で版を固定している。製品の IC のドライバの写し（`esp_lcd_touch_cst3xx`、`esp_lcd_st7102`。製品の出荷時ファームウェアに同梱のもの、Apache-2.0）も、ここに置く |
 | `examples/` | 実機での動作確認用のプロジェクト |
 | `test/` | gtest。`test/fakes/` に ESP-IDF / FreeRTOS / M5Stack のライブラリの偽ヘッダ |
 | `docs/` | 設計判断の記録 |
@@ -17,6 +17,7 @@ ESP-IDF 5.5（PlatformIO + [pioarduino](https://github.com/pioarduino/platform-e
 | クラス | 包むもの | 役割 |
 |---|---|---|
 | `corep4x::BoardPower` | M5IOE1（IO エキスパンダ）、M5PM1（電源 IC）、esp_driver_i2c | 本体の I2C のバスを作り、周辺回路の 3.3V を入れ、電源 IC を初期化する。音の電源、スピーカーのアンプ、液晶の電源とリセットとバックライト、タッチのリセットを入り切りし、microSD の検出を読む。別々のタスクから同時に呼べる |
+| `corep4x::Display` | esp_lcd（MIPI DSI）、チップの中の LDO、液晶のパネルの IC（ST7102）のドライバ | タスクを 1 つ作って液晶を初期化し、起動の絵を描いてからバックライトを入れる。画面全体を描く、1 色で塗る、パネルを別の描画の仕組みへ渡す。途中で失敗したら、作ったものを放して液晶の電源を切る。`MakeDisplayConfig` が、`BoardPower` の液晶の電源、リセット、バックライトにつないだ設定を返す |
 | `corep4x::Touch` | esp_lcd（I2C の口）、esp_lcd_touch、タッチの IC（CST3xx）のドライバ | タッチのリセットを掛けて、ドライバを作る。`MakeTouchConfig` が、`BoardPower` の I2C のバスとリセットにつないだ設定を返す |
 | `corep4x/pins.hpp`（定数） | — | 製品のピン、I2C のアドレス、液晶とタッチの設定の値の表。出どころは、製品の回路図と、出荷時ファームウェアのピン定義。ハードウェアに触らない |
 
@@ -52,7 +53,8 @@ power.SetAudioPower(true);                  // コーデックの電源
 
 - `Init()` を呼ぶまで、M5-Bus の 3.3V は出ない。3.3V を使う周辺（UART のプルアップなど）は、`Init()` のあとに初期化する
 - `Init()` は待たない。IO エキスパンダが応答しないときだけ、応答するまでやり直す（1 秒で打ち切る）
-- 液晶とタッチのリセットは、掛ける・離すだけを行う。前後の待ちは、呼ぶ側が入れる
+- `BoardPower` の液晶とタッチのリセットは、掛ける・離すだけを行う。前後の待ちは、呼ぶ側（`Display`、`Touch`）が入れる
+- `Display` は、画面のバッファを PSRAM に置く。使う側の `sdkconfig.defaults` に `CONFIG_SPIRAM=y` が要る。`Start()` は待たずに戻り、初期化（1 秒弱）はタスクの中で進む。終わったかは `status()` で見る
 
 ## ビルド・テスト
 
@@ -72,6 +74,7 @@ cmake と C++17 のコンパイラが要る。Windows では、cmake と ninja �
 |---|---|---|
 | `examples/corep4x_power` | 電源を初期化して結果を表示し、microSD の検出を 1 秒ごとに表示する。そのフォルダで `pio run -t upload` して書き込む | している（USB からのリセットでの起動。電源の入れ直しでは見ていない） |
 | `examples/corep4x_touch` | タッチを初期化して、触っている間の座標と、これまでに触った範囲を表示する | している（四隅を触って、座標の範囲を見た。向きは、この例では見ていない） |
+| `examples/corep4x_display` | 液晶を初期化して、4 つの色に分けた絵を 1 回描き、そのあと 1 秒ごとに画面全体を塗る色を変える | している（初期化と描画が成功を返すのを、出力で見た。画面の色は、目で見ていない） |
 
 ## 設計方針
 

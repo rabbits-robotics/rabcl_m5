@@ -3,6 +3,7 @@
 #define FAKES__FAKE_STATE_HPP_
 
 #include <cstdint>
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -11,16 +12,43 @@
 #include "M5PM1.h"
 #include "driver/i2c_master.h"
 #include "esp_err.h"
+#include "esp_lcd_mipi_dsi.h"
 #include "esp_lcd_panel_io.h"
+#include "esp_lcd_panel_vendor.h"
+#include "esp_lcd_st7102.h"
 #include "esp_lcd_touch.h"
+#include "esp_ldo_regulator.h"
 
 namespace fake
 {
 
+// xTaskCreate に渡された値
+struct TaskRecord
+{
+  std::string name;
+  uint32_t stack_depth = 0;
+  unsigned int priority = 0;
+};
+
+// esp_lcd_panel_draw_bitmap に渡された値と、そのときの様子
+struct DrawRecord
+{
+  esp_lcd_panel_handle_t panel = nullptr;
+  int x_start = 0;
+  int y_start = 0;
+  int x_end = 0;
+  int y_end = 0;
+  const void * data = nullptr;
+  int mutexes_held = 0;      // 呼ばれたときに、取られていた排他の数
+  uint16_t first_pixel = 0;  // 呼ばれたときの、データの最初と最後の画素（RGB565）
+  uint16_t last_pixel = 0;
+};
+
 struct State
 {
   // 呼ばれた順の記録。"i2c_new_master_bus"、"ioe1.digitalWrite(11,1)"、"pm1.wdtSet(0)"、"vTaskDelay(1)"、
-  // "esp_lcd_new_panel_io_i2c"、"esp_lcd_panel_io_del"、"esp_lcd_touch_new_i2c_cst3xx" など。テストが足してもよい
+  // "esp_lcd_new_panel_io_i2c"、"esp_lcd_panel_io_del"、"esp_lcd_touch_new_i2c_cst3xx"、"xTaskCreate"、
+  // "esp_lcd_panel_disp_on_off(1)" など。テストが足してもよい
   std::vector<std::string> calls;
 
   // 時計 [us]。vTaskDelay で進む
@@ -34,6 +62,12 @@ struct State
   bool mutex_create_fails = false;  // 真なら、xSemaphoreCreateMutex が nullptr を返す
   int mutexes_created = 0;
   int mutexes_held = 0;             // いま取られている数
+  int mutexes_deleted = 0;          // vSemaphoreDelete で消された数
+
+  // タスク
+  bool task_create_fails = false;        // 真なら、xTaskCreate が失敗する
+  std::vector<TaskRecord> tasks;         // 作られたタスク
+  unsigned int stack_high_water = 1234;  // uxTaskGetStackHighWaterMark が返す値
 
   // IO エキスパンダ
   int ioe1_begin_failures = 0;                     // この回数だけ begin が失敗する。負なら、ずっと失敗する
@@ -71,17 +105,43 @@ struct State
   esp_err_t panel_io_result = ESP_OK;              // esp_lcd_new_panel_io_i2c の戻り値
   i2c_master_bus_handle_t panel_io_bus = nullptr;  // 渡されたバス
   esp_lcd_panel_io_i2c_config_t panel_io_config = {};
-  int panel_ios_alive = 0;                         // 作った数 − 放した数
+  int panel_ios_alive = 0;                         // 作った数 − 放した数（I2C の口と、DSI のコマンドの口）
   // タッチ。ドライバ
   esp_err_t touch_new_result = ESP_OK;             // esp_lcd_touch_new_i2c_cst3xx の戻り値
   bool touch_new_returns_null = false;             // 真なら、成功を返すのに、ドライバを渡さない
   esp_lcd_panel_io_handle_t touch_io = nullptr;    // 渡された口
   esp_lcd_touch_config_t touch_config = {};
+
+  // 液晶。失敗させる関数の名前（"esp_lcd_new_dsi_bus" など。calls に入る名前から、かっこを除いたもの）と、返す値
+  std::map<std::string, esp_err_t> lcd_fail;
+  // チップの中の LDO
+  esp_ldo_channel_config_t ldo_config = {};
+  int ldos_alive = 0;
+  // DSI のバスと、コマンドの口
+  esp_lcd_dsi_bus_config_t dsi_bus_config = {};
+  int dsi_buses_alive = 0;
+  esp_lcd_dsi_bus_handle_t dsi_bus = nullptr;      // 作って返したバス
+  esp_lcd_dsi_bus_handle_t dbi_bus = nullptr;      // esp_lcd_new_panel_io_dbi に渡されたバス
+  esp_lcd_dbi_io_config_t dbi_io_config = {};
+  esp_lcd_panel_io_handle_t dbi_io = nullptr;      // 作って返した口
+  // パネル。設定は、呼ばれたときに写す（渡されるポインタは、呼んだ関数のローカルを指す）
+  esp_lcd_panel_io_handle_t st7102_io = nullptr;   // esp_lcd_new_panel_st7102 に渡された口
+  esp_lcd_panel_dev_config_t st7102_dev_config = {};
+  st7102_vendor_config_t st7102_vendor_config = {};
+  esp_lcd_dpi_panel_config_t st7102_dpi_config = {};
+  int panels_alive = 0;
+  esp_lcd_panel_handle_t panel = nullptr;          // 作って返したパネル
+  bool panel_on = false;                           // esp_lcd_panel_disp_on_off に渡された値
+  uint32_t frame_buffer_count = 0;                 // esp_lcd_dpi_panel_get_frame_buffer に渡された数
+  std::vector<uint8_t> frame_buffer;               // 画面のバッファ。取られたときに確保する
+  std::vector<DrawRecord> draws;
 };
 
 State & state();
 // 状態を最初に戻す。テストの始めに呼ぶ
 void Reset();
+// xTaskCreate で作られて、まだ走っていないタスクを、作られた順に最後まで走らせる
+void RunTasks();
 // calls のうち、prefix で始まるものの数
 int CountCalls(const std::string & prefix);
 
