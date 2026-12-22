@@ -1,1 +1,91 @@
 # rabcl_m5
+[![CI](https://github.com/rabbits-robotics/rabcl_m5/actions/workflows/ci.yml/badge.svg)](https://github.com/rabbits-robotics/rabcl_m5/actions/workflows/ci.yml)
+
+Rabbits Common Library for M5Stack。M5Stack の製品（本体）の中の配線と IC に依る処理（製品のピンの表、電源の初期化、周辺回路の電源とリセット）を、各ファームウェアから同じ形で使えるようにする ESP-IDF コンポーネント。
+ESP-IDF 5.5（PlatformIO + [pioarduino](https://github.com/pioarduino/platform-espressif32)）で使う。
+
+## 構成
+
+| ディレクトリ | 内容 |
+|---|---|
+| `include/rabcl_m5/製品名/` / `src/製品名/` | ライブラリ本体（下の表）。製品ごとに、ディレクトリと名前空間（`rabcl_m5::製品名`）を分ける |
+| `third_party/` | M5Stack のライブラリ（[M5PM1](https://github.com/m5stack/M5PM1)、[M5IOE1](https://github.com/m5stack/M5IOE1)）。submodule で版を固定している |
+| `examples/` | 実機での動作確認用のプロジェクト |
+| `test/` | gtest。`test/fakes/` に ESP-IDF / FreeRTOS / M5Stack のライブラリの偽ヘッダ |
+| `docs/` | 設計判断の記録 |
+
+| クラス | 包むもの | 役割 |
+|---|---|---|
+| `corep4x::BoardPower` | M5IOE1（IO エキスパンダ）、M5PM1（電源 IC）、esp_driver_i2c | 本体の I2C のバスを作り、周辺回路の 3.3V を入れ、電源 IC を初期化する。音の電源、スピーカーのアンプ、液晶の電源とリセットとバックライト、タッチのリセットを入り切りし、microSD の検出を読む。別々のタスクから同時に呼べる |
+| `corep4x/pins.hpp`（定数） | — | 製品のピン、I2C のアドレス、液晶とタッチの設定の値の表。出どころは、製品の回路図と、出荷時ファームウェアのピン定義。ハードウェアに触らない |
+
+## 使い方
+
+### ファームウェアから
+
+`components/rabcl_m5` に submodule として入れる。M5Stack のライブラリは、このリポジトリの submodule なので、一緒に取得する。
+
+```bash
+git submodule add https://github.com/rabbits-robotics/rabcl_m5.git components/rabcl_m5
+git submodule update --init --recursive
+```
+
+プロジェクトの `CMakeLists.txt` で、M5Stack のライブラリの場所を足す（`include(...project.cmake)` より前）。`src/CMakeLists.txt` の `REQUIRES` には `rabcl_m5` を足す。
+
+```cmake
+list(APPEND EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/components/rabcl_m5/third_party")
+```
+
+```cpp
+#include "rabcl_m5/corep4x/board_power.hpp"
+
+static rabcl_m5::corep4x::BoardPower power;
+const rabcl_m5::corep4x::BoardPowerReport report = power.Init();
+if (report.l3b_on_us < 0) {
+  // 周辺回路の 3.3V を入れられなかった。Init は止まらないので、続けるかはここで決める
+}
+
+i2c_master_bus_handle_t bus = power.bus();  // 本体の I2C。IMU やコーデックは、このバスに足す
+power.SetAudioPower(true);                  // コーデックの電源
+```
+
+- `Init()` を呼ぶまで、M5-Bus の 3.3V は出ない。3.3V を使う周辺（UART のプルアップなど）は、`Init()` のあとに初期化する
+- `Init()` は待たない。IO エキスパンダが応答しないときだけ、応答するまでやり直す（1 秒で打ち切る）
+- 液晶とタッチのリセットは、掛ける・離すだけを行う。前後の待ちは、呼ぶ側が入れる
+
+## ビルド・テスト
+
+ユニットテストは実機なしで動く。`test/fakes/` の偽ヘッダをインクルードパスの先頭にして、ライブラリ本体をそのままビルドする。
+
+```bash
+cmake -S test -B build
+cmake --build build -j
+ctest --test-dir build --output-on-failure
+```
+
+cmake と C++17 のコンパイラが要る。Windows では、cmake と ninja は PlatformIO が入れたもの（`~/.platformio/packages/tool-cmake`、`tool-ninja`）を使え、コンパイラは MinGW の g++ で通る（`cmake -S test -B build -G Ninja`）。初回は googletest を取得するのでネットワークが要る。CI でも同じコマンドを回している。
+
+本物のライブラリと配線を通した確認は `examples/` で行う。
+
+| 例 | 内容 | 実機での確認 |
+|---|---|---|
+| `examples/corep4x_power` | 電源を初期化して結果を表示し、microSD の検出を 1 秒ごとに表示する。そのフォルダで `pio run -t upload` して書き込む | していない |
+
+## 設計方針
+
+- 入れるのは、M5Stack の製品の中の配線と IC に依るもの（製品のピンの表、電源の入れ方、リセットの出し方）。同じ製品を使うなら、どのファームウェアでも同じになるため
+- M5Stack の製品でなくても使えるもの（マイコンに依らない計算、ESP-IDF の周辺機器ドライバを包むだけのクラス）は入れない。M5Stack の製品を使わないファームウェアが、このライブラリを入れずに済むようにするため
+- 依存するのは、ESP-IDF と、M5Stack のライブラリだけにする。このライブラリだけで取得してビルドできるようにするため。ほかのクラスへ渡すもの（電源の入り切りなど）は、使う側が関数でつなぐ
+- 製品ごとにフォルダと名前空間を分ける。電源の IC と配線が製品ごとに違うため。製品を足すときは、フォルダを足し、ほかの製品のコードは動かさない
+- 製品に依らない層は、先に作らない。2 つ以上の製品で同じになった所を、あとから `rabcl_m5/` の直下へ出す。使う製品が 1 つのうちは、どこで切るのが正しいかを確かめられないため
+- ピンの表には、出どころ（公式の回路図、出荷時ファームウェア）を書く。実機で確かめた値は、そう書く
+- 起動で待たない。途中で失敗しても止まらず、結果を返す。電源が入ってからすぐ動き出せるようにし、失敗したときに続けるかは、使う側が決めるため
+- 機体固有の値は持たない。製品の外につないだもの（ベース基板のピン、M5-Bus の先の回路）と、アプリの中身（何を表示し、いつ鳴らすか）も持たない。機体をまたいで使うため
+- M5Stack のライブラリは書き換えず、submodule で版を固定する。偽ヘッダを合わせた版と、実機で確かめた版を、1 つにそろえるため
+- クラスを足すときは、ユニットテストとセットにする。偽の IC はレジスタの中身を覚え、呼ばれた順番を記録するので、初期化の順番や失敗したときの動きを、実機なしで確認できる
+
+設計の経緯は [docs/](./docs/) にある。
+
+## ライセンス
+
+MIT。[LICENSE](./LICENSE) を参照。

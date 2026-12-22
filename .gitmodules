@@ -1,0 +1,6 @@
+[submodule "third_party/M5IOE1"]
+	path = third_party/M5IOE1
+	url = https://github.com/m5stack/M5IOE1.git
+[submodule "third_party/M5PM1"]
+	path = third_party/M5PM1
+	url = https://github.com/m5stack/M5PM1.git

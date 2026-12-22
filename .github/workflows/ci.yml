@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  host-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S test -B build -DCMAKE_BUILD_TYPE=Debug
+
+      - name: Build
+        run: cmake --build build -j
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  build-examples:
+    runs-on: ubuntu-24.04
+    steps:
+      # M5Stack のライブラリ（third_party/）も取得する
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Cache PlatformIO
+        uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: platformio-${{ runner.os }}-${{ hashFiles('examples/*/platformio.ini') }}
+
+      - name: Install pioarduino PlatformIO Core
+        run: pip install https://github.com/pioarduino/platformio-core/archive/refs/tags/v6.2.0.zip
+
+      - name: Build examples/corep4x_power
+        run: pio run -d examples/corep4x_power
