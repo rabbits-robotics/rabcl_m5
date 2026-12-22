@@ -11,13 +11,16 @@
 #include "M5PM1.h"
 #include "driver/i2c_master.h"
 #include "esp_err.h"
+#include "esp_lcd_panel_io.h"
+#include "esp_lcd_touch.h"
 
 namespace fake
 {
 
 struct State
 {
-  // 呼ばれた順の記録。"i2c_new_master_bus"、"ioe1.digitalWrite(11,1)"、"pm1.wdtSet(0)"、"vTaskDelay(1)" など
+  // 呼ばれた順の記録。"i2c_new_master_bus"、"ioe1.digitalWrite(11,1)"、"pm1.wdtSet(0)"、"vTaskDelay(1)"、
+  // "esp_lcd_new_panel_io_i2c"、"esp_lcd_panel_io_del"、"esp_lcd_touch_new_i2c_cst3xx" など。テストが足してもよい
   std::vector<std::string> calls;
 
   // 時計 [us]。vTaskDelay で進む
@@ -63,6 +66,17 @@ struct State
   i2c_master_bus_handle_t pm1_bus = nullptr;  // begin に渡された値
   uint8_t pm1_addr = 0;
   uint32_t pm1_speed = 0;
+
+  // タッチ。I2C の口
+  esp_err_t panel_io_result = ESP_OK;              // esp_lcd_new_panel_io_i2c の戻り値
+  i2c_master_bus_handle_t panel_io_bus = nullptr;  // 渡されたバス
+  esp_lcd_panel_io_i2c_config_t panel_io_config = {};
+  int panel_ios_alive = 0;                         // 作った数 − 放した数
+  // タッチ。ドライバ
+  esp_err_t touch_new_result = ESP_OK;             // esp_lcd_touch_new_i2c_cst3xx の戻り値
+  bool touch_new_returns_null = false;             // 真なら、成功を返すのに、ドライバを渡さない
+  esp_lcd_panel_io_handle_t touch_io = nullptr;    // 渡された口
+  esp_lcd_touch_config_t touch_config = {};
 };
 
 State & state();

@@ -12,5 +12,6 @@ typedef unsigned int UBaseType_t;
 #define pdTRUE 1
 #define pdFALSE 0
 #define portMAX_DELAY 0xFFFFFFFFu
+#define pdMS_TO_TICKS(ms) ((TickType_t)(((uint64_t)(ms) * configTICK_RATE_HZ) / 1000))
 
 #endif  // FAKES__FREERTOS__FREERTOS_H_

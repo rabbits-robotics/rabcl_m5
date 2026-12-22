@@ -9,7 +9,7 @@ ESP-IDF 5.5（PlatformIO + [pioarduino](https://github.com/pioarduino/platform-e
 | ディレクトリ | 内容 |
 |---|---|
 | `include/rabcl_m5/製品名/` / `src/製品名/` | ライブラリ本体（下の表）。製品ごとに、ディレクトリと名前空間（`rabcl_m5::製品名`）を分ける |
-| `third_party/` | M5Stack のライブラリ（[M5PM1](https://github.com/m5stack/M5PM1)、[M5IOE1](https://github.com/m5stack/M5IOE1)）。submodule で版を固定している |
+| `third_party/` | M5Stack のライブラリ（[M5PM1](https://github.com/m5stack/M5PM1)、[M5IOE1](https://github.com/m5stack/M5IOE1)）。submodule で版を固定している。製品の IC のドライバの写し（`esp_lcd_touch_cst3xx`。製品の出荷時ファームウェアに同梱のもの、Apache-2.0）も、ここに置く |
 | `examples/` | 実機での動作確認用のプロジェクト |
 | `test/` | gtest。`test/fakes/` に ESP-IDF / FreeRTOS / M5Stack のライブラリの偽ヘッダ |
 | `docs/` | 設計判断の記録 |
@@ -17,6 +17,7 @@ ESP-IDF 5.5（PlatformIO + [pioarduino](https://github.com/pioarduino/platform-e
 | クラス | 包むもの | 役割 |
 |---|---|---|
 | `corep4x::BoardPower` | M5IOE1（IO エキスパンダ）、M5PM1（電源 IC）、esp_driver_i2c | 本体の I2C のバスを作り、周辺回路の 3.3V を入れ、電源 IC を初期化する。音の電源、スピーカーのアンプ、液晶の電源とリセットとバックライト、タッチのリセットを入り切りし、microSD の検出を読む。別々のタスクから同時に呼べる |
+| `corep4x::Touch` | esp_lcd（I2C の口）、esp_lcd_touch、タッチの IC（CST3xx）のドライバ | タッチのリセットを掛けて、ドライバを作る。`MakeTouchConfig` が、`BoardPower` の I2C のバスとリセットにつないだ設定を返す |
 | `corep4x/pins.hpp`（定数） | — | 製品のピン、I2C のアドレス、液晶とタッチの設定の値の表。出どころは、製品の回路図と、出荷時ファームウェアのピン定義。ハードウェアに触らない |
 
 ## 使い方
@@ -70,12 +71,13 @@ cmake と C++17 のコンパイラが要る。Windows では、cmake と ninja �
 | 例 | 内容 | 実機での確認 |
 |---|---|---|
 | `examples/corep4x_power` | 電源を初期化して結果を表示し、microSD の検出を 1 秒ごとに表示する。そのフォルダで `pio run -t upload` して書き込む | している（USB からのリセットでの起動。電源の入れ直しでは見ていない） |
+| `examples/corep4x_touch` | タッチを初期化して、触っている間の座標と、これまでに触った範囲を表示する | している（四隅を触って、座標の範囲を見た。向きは、この例では見ていない） |
 
 ## 設計方針
 
 - 入れるのは、M5Stack の製品の中の配線と IC に依るもの（製品のピンの表、電源の入れ方、リセットの出し方）。同じ製品を使うなら、どのファームウェアでも同じになるため
 - M5Stack の製品でなくても使えるもの（マイコンに依らない計算、ESP-IDF の周辺機器ドライバを包むだけのクラス）は入れない。M5Stack の製品を使わないファームウェアが、このライブラリを入れずに済むようにするため
-- 依存するのは、ESP-IDF と、M5Stack のライブラリだけにする。このライブラリだけで取得してビルドできるようにするため。ほかのクラスへ渡すもの（電源の入り切りなど）は、使う側が関数でつなぐ
+- 依存するのは、ESP-IDF、Espressif の部品の登録所のコンポーネント、M5Stack のライブラリ、製品の IC のドライバの写しだけにする。このライブラリだけで取得してビルドできるようにするため。ほかのクラスへ渡すもの（電源の入り切りなど）は、使う側が関数でつなぐ
 - 製品ごとにフォルダと名前空間を分ける。電源の IC と配線が製品ごとに違うため。製品を足すときは、フォルダを足し、ほかの製品のコードは動かさない
 - 製品に依らない層は、先に作らない。2 つ以上の製品で同じになった所を、あとから `rabcl_m5/` の直下へ出す。使う製品が 1 つのうちは、どこで切るのが正しいかを確かめられないため
 - ピンの表には、出どころ（公式の回路図、出荷時ファームウェア）を書く。実機で確かめた値は、そう書く

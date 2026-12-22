@@ -276,3 +276,49 @@ m5pm1_err_t M5PM1::wdtSet(uint8_t timeout_sec)
   g_state.calls.push_back(Call("pm1.wdtSet", timeout_sec));
   return M5PM1_OK;
 }
+
+// ---- esp_lcd（I2C の口）、タッチのドライバ ----
+
+namespace
+{
+
+esp_lcd_panel_io_t g_panel_io;
+esp_lcd_touch_t g_touch;
+
+}  // namespace
+
+esp_err_t esp_lcd_new_panel_io_i2c(
+  i2c_master_bus_handle_t bus, const esp_lcd_panel_io_i2c_config_t * io_config,
+  esp_lcd_panel_io_handle_t * ret_io)
+{
+  g_state.calls.push_back("esp_lcd_new_panel_io_i2c");
+  g_state.panel_io_bus = bus;
+  g_state.panel_io_config = *io_config;
+  if (g_state.panel_io_result != ESP_OK) {
+    return g_state.panel_io_result;
+  }
+  ++g_state.panel_ios_alive;
+  *ret_io = &g_panel_io;
+  return ESP_OK;
+}
+
+esp_err_t esp_lcd_panel_io_del(esp_lcd_panel_io_handle_t)
+{
+  g_state.calls.push_back("esp_lcd_panel_io_del");
+  --g_state.panel_ios_alive;
+  return ESP_OK;
+}
+
+esp_err_t esp_lcd_touch_new_i2c_cst3xx(
+  const esp_lcd_panel_io_handle_t io, const esp_lcd_touch_config_t * config,
+  esp_lcd_touch_handle_t * out_touch)
+{
+  g_state.calls.push_back("esp_lcd_touch_new_i2c_cst3xx");
+  g_state.touch_io = io;
+  g_state.touch_config = *config;
+  if (g_state.touch_new_result != ESP_OK) {
+    return g_state.touch_new_result;
+  }
+  *out_touch = g_state.touch_new_returns_null ? nullptr : &g_touch;
+  return ESP_OK;
+}

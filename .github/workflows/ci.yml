@@ -42,3 +42,6 @@ jobs:
 
       - name: Build examples/corep4x_power
         run: pio run -d examples/corep4x_power
+
+      - name: Build examples/corep4x_touch
+        run: pio run -d examples/corep4x_touch
