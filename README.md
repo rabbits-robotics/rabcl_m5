@@ -69,7 +69,7 @@ cmake と C++17 のコンパイラが要る。Windows では、cmake と ninja �
 
 | 例 | 内容 | 実機での確認 |
 |---|---|---|
-| `examples/corep4x_power` | 電源を初期化して結果を表示し、microSD の検出を 1 秒ごとに表示する。そのフォルダで `pio run -t upload` して書き込む | していない |
+| `examples/corep4x_power` | 電源を初期化して結果を表示し、microSD の検出を 1 秒ごとに表示する。そのフォルダで `pio run -t upload` して書き込む | している（USB からのリセットでの起動。電源の入れ直しでは見ていない） |
 
 ## 設計方針
 
