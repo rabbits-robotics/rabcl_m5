@@ -48,3 +48,6 @@ jobs:
 
       - name: Build examples/corep4x_display
         run: pio run -d examples/corep4x_display
+
+      - name: Build examples/corep4x_display_ui
+        run: pio run -d examples/corep4x_display_ui

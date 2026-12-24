@@ -1,7 +1,7 @@
 # rabcl_m5
 [![CI](https://github.com/rabbits-robotics/rabcl_m5/actions/workflows/ci.yml/badge.svg)](https://github.com/rabbits-robotics/rabcl_m5/actions/workflows/ci.yml)
 
-Rabbits Common Library for M5Stack。M5Stack の製品（本体）の中の配線と IC に依る処理（製品のピンの表、電源の初期化、周辺回路の電源とリセット、液晶とタッチの初期化）を、各ファームウェアから同じ形で使えるようにする ESP-IDF コンポーネント。
+Rabbits Common Library for M5Stack。M5Stack の製品（本体）の中の配線と IC に依る処理（製品のピンの表、電源の初期化、周辺回路の電源とリセット、液晶とタッチの初期化、画面の UI を動かす LVGL のつなぎ込み）を、各ファームウェアから同じ形で使えるようにする ESP-IDF コンポーネント。
 ESP-IDF 5.5（PlatformIO + [pioarduino](https://github.com/pioarduino/platform-espressif32)）で使う。
 
 ## 構成
@@ -18,6 +18,7 @@ ESP-IDF 5.5（PlatformIO + [pioarduino](https://github.com/pioarduino/platform-e
 |---|---|---|
 | `corep4x::BoardPower` | M5IOE1（IO エキスパンダ）、M5PM1（電源 IC）、esp_driver_i2c | 本体の I2C のバスを作り、周辺回路の 3.3V を入れ、電源 IC を初期化する。音の電源、スピーカーのアンプ、液晶の電源とリセットとバックライト、タッチのリセットを入り切りし、microSD の検出を読む。別々のタスクから同時に呼べる |
 | `corep4x::Display` | esp_lcd（MIPI DSI）、チップの中の LDO、液晶のパネルの IC（ST7102）のドライバ | タスクを 1 つ作って液晶を初期化し、起動の絵を描いてからバックライトを入れる。画面全体を描く、1 色で塗る、パネルを別の描画の仕組みへ渡す。途中で失敗したら、作ったものを放して液晶の電源を切る。`MakeDisplayConfig` が、`BoardPower` の液晶の電源、リセット、バックライトにつないだ設定を返す |
+| `corep4x::DisplayUi` | LVGL、esp_lvgl_port | 画面の UI を動かす土台。LVGL を始めて、`Display` のパネルと `Touch` のドライバにつなぎ、製品の向きに合わせて 180° 回す。ほかのタスクから LVGL を触るときの排他も持つ。ボタンやページは持たず、使う側が作る |
 | `corep4x::Touch` | esp_lcd（I2C の口）、esp_lcd_touch、タッチの IC（CST3xx）のドライバ | タッチのリセットを掛けて、ドライバを作る。`MakeTouchConfig` が、`BoardPower` の I2C のバスとリセットにつないだ設定を返す |
 | `corep4x/pins.hpp`（定数） | — | 製品のピン、I2C のアドレス、液晶とタッチの設定の値の表。出どころは、製品の回路図と、出荷時ファームウェアのピン定義。ハードウェアに触らない |
 
@@ -55,6 +56,8 @@ power.SetAudioPower(true);                  // コーデックの電源
 - `Init()` は待たない。IO エキスパンダが応答しないときだけ、応答するまでやり直す（1 秒で打ち切る）
 - `BoardPower` の液晶とタッチのリセットは、掛ける・離すだけを行う。前後の待ちは、呼ぶ側（`Display`、`Touch`）が入れる
 - `Display` は、画面のバッファを PSRAM に置く。使う側の `sdkconfig.defaults` に `CONFIG_SPIRAM=y` が要る。`Start()` は待たずに戻り、初期化（1 秒弱）はタスクの中で進む。終わったかは `status()` で見る
+- `DisplayUi` は、`Display::TakePanel()` のパネルと、`Touch::handle()` のドライバを設定に入れて始める。最初の画面は、`Start()` に渡す関数の中で作る。描画のバッファも PSRAM に置く。LVGL の設定（`CONFIG_LV_*`、`CONFIG_LVGL_PORT_*`）は、使う側の `sdkconfig.defaults` に書く。動かして確かめた設定は `examples/corep4x_display_ui/sdkconfig.defaults` にある
+- LVGL は、画面を使わないファームウェアでも取得とビルドの対象になる。初回のビルドはネットワークが要り、時間が延びる
 
 ## ビルド・テスト
 
@@ -75,6 +78,7 @@ cmake と C++17 のコンパイラが要る。Windows では、cmake と ninja �
 | `examples/corep4x_power` | 電源を初期化して結果を表示し、microSD の検出を 1 秒ごとに表示する。そのフォルダで `pio run -t upload` して書き込む | している（USB からのリセットでの起動。電源の入れ直しでは見ていない） |
 | `examples/corep4x_touch` | タッチを初期化して、触っている間の座標と、これまでに触った範囲を表示する | している（四隅を触って、座標の範囲を見た。向きは、この例では見ていない） |
 | `examples/corep4x_display` | 液晶を初期化して、4 つの色に分けた絵を 1 回描き、そのあと 1 秒ごとに画面全体を塗る色を変える | している（初期化と描画が成功を返すのを、出力で見た。画面の色は、目で見ていない） |
+| `examples/corep4x_display_ui` | LVGL を始めて、向きの分かる文字と、押した回数を数えるボタンを出す | している（LVGL とタッチが始まるのを、出力で見た。画面の向きとボタンは、目で見ていない） |
 
 ## 設計方針
 

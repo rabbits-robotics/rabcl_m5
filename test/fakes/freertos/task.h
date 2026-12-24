@@ -16,6 +16,9 @@ BaseType_t xTaskCreate(
   TaskFunction_t function, const char * name, uint32_t stack_depth, void * arg,
   UBaseType_t priority, TaskHandle_t * handle);
 void vTaskDelete(TaskHandle_t task);
+// nullptr は、呼んだ側のタスク
 UBaseType_t uxTaskGetStackHighWaterMark(TaskHandle_t task);
+// 見つかるのは、LVGL のタスク（"taskLVGL"。lvgl_port_init のあと）だけ
+TaskHandle_t xTaskGetHandle(const char * name);
 
 #endif  // FAKES__FREERTOS__TASK_H_

@@ -18,6 +18,8 @@
 #include "esp_lcd_st7102.h"
 #include "esp_lcd_touch.h"
 #include "esp_ldo_regulator.h"
+#include "esp_lvgl_port.h"
+#include "lvgl.h"
 
 namespace fake
 {
@@ -135,6 +137,23 @@ struct State
   uint32_t frame_buffer_count = 0;                 // esp_lcd_dpi_panel_get_frame_buffer に渡された数
   std::vector<uint8_t> frame_buffer;               // 画面のバッファ。取られたときに確保する
   std::vector<DrawRecord> draws;
+
+  // LVGL（esp_lvgl_port）
+  esp_err_t lvgl_init_result = ESP_OK;             // lvgl_port_init の戻り値
+  bool lvgl_lock_fails = false;                    // 真なら、lvgl_port_lock が取れない
+  bool lvgl_add_display_fails = false;             // 真なら、画面の登録が nullptr を返す
+  bool lvgl_add_touch_fails = false;               // 真なら、タッチの登録が nullptr を返す
+  bool lvgl_running = false;                       // 始まっていて、止められていない
+  int lvgl_lock_depth = 0;                         // いま取られている数
+  lvgl_port_cfg_t lvgl_port_config = {};
+  lvgl_port_display_cfg_t lvgl_display_config = {};
+  lvgl_port_display_dsi_cfg_t lvgl_dsi_config = {};
+  lvgl_port_touch_cfg_t lvgl_touch_config = {};
+  lv_display_t * lvgl_display = nullptr;           // 登録して返した画面
+  lv_display_t * rotated_display = nullptr;        // lv_display_set_rotation に渡された値
+  lv_display_rotation_t rotation = LV_DISPLAY_ROTATION_0;
+  bool lvgl_task_missing = false;                  // 真なら、LVGL のタスクが見つからない
+  unsigned int lvgl_stack_high_water = 5678;       // LVGL のタスクのスタックの、最小の空き
 };
 
 State & state();

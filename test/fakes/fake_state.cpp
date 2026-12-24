@@ -40,6 +40,7 @@ fake::State g_state;
 i2c_master_bus_t g_bus;
 std::vector<std::unique_ptr<FakeMutex>> g_mutexes;
 std::vector<std::unique_ptr<FakeTask>> g_tasks;
+FakeTask g_lvgl_task;
 
 std::string Call(const std::string & name, int a)
 {
@@ -193,9 +194,16 @@ void vTaskDelete(TaskHandle_t)
   g_state.calls.push_back("vTaskDelete");
 }
 
-UBaseType_t uxTaskGetStackHighWaterMark(TaskHandle_t)
+UBaseType_t uxTaskGetStackHighWaterMark(TaskHandle_t task)
 {
-  return g_state.stack_high_water;
+  return task == &g_lvgl_task ? g_state.lvgl_stack_high_water : g_state.stack_high_water;
+}
+
+TaskHandle_t xTaskGetHandle(const char * name)
+{
+  const bool found =
+    g_state.lvgl_running && !g_state.lvgl_task_missing && std::string(name) == "taskLVGL";
+  return found ? &g_lvgl_task : nullptr;
 }
 
 // ---- I2C ----
@@ -569,4 +577,75 @@ esp_err_t esp_lcd_panel_draw_bitmap(
   }
   g_state.draws.push_back(record);
   return LcdCall("esp_lcd_panel_draw_bitmap");
+}
+
+// ---- LVGL（esp_lvgl_port） ----
+
+namespace
+{
+
+lv_display_t g_lv_display;
+lv_indev_t g_lv_indev;
+
+}  // namespace
+
+esp_err_t lvgl_port_init(const lvgl_port_cfg_t * cfg)
+{
+  g_state.calls.push_back("lvgl_port_init");
+  g_state.lvgl_port_config = *cfg;
+  g_state.lvgl_running = g_state.lvgl_init_result == ESP_OK;
+  return g_state.lvgl_init_result;
+}
+
+esp_err_t lvgl_port_deinit(void)
+{
+  g_state.calls.push_back("lvgl_port_deinit");
+  g_state.lvgl_running = false;
+  return ESP_OK;
+}
+
+bool lvgl_port_lock(uint32_t timeout_ms)
+{
+  g_state.calls.push_back(Call("lvgl_port_lock", static_cast<int>(timeout_ms)));
+  if (g_state.lvgl_lock_fails) {
+    return false;
+  }
+  ++g_state.lvgl_lock_depth;
+  return true;
+}
+
+void lvgl_port_unlock(void)
+{
+  if (g_state.lvgl_lock_depth == 0) {
+    throw std::logic_error("lvgl_port_unlock: given while not held");
+  }
+  g_state.calls.push_back("lvgl_port_unlock");
+  --g_state.lvgl_lock_depth;
+}
+
+lv_display_t * lvgl_port_add_disp_dsi(
+  const lvgl_port_display_cfg_t * disp_cfg, const lvgl_port_display_dsi_cfg_t * dsi_cfg)
+{
+  g_state.calls.push_back("lvgl_port_add_disp_dsi");
+  g_state.lvgl_display_config = *disp_cfg;
+  g_state.lvgl_dsi_config = *dsi_cfg;
+  if (g_state.lvgl_add_display_fails) {
+    return nullptr;
+  }
+  g_state.lvgl_display = &g_lv_display;
+  return &g_lv_display;
+}
+
+lv_indev_t * lvgl_port_add_touch(const lvgl_port_touch_cfg_t * touch_cfg)
+{
+  g_state.calls.push_back("lvgl_port_add_touch");
+  g_state.lvgl_touch_config = *touch_cfg;
+  return g_state.lvgl_add_touch_fails ? nullptr : &g_lv_indev;
+}
+
+void lv_display_set_rotation(lv_display_t * disp, lv_display_rotation_t rotation)
+{
+  g_state.calls.push_back(Call("lv_display_set_rotation", static_cast<int>(rotation)));
+  g_state.rotated_display = disp;
+  g_state.rotation = rotation;
 }

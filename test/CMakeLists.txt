@@ -22,10 +22,12 @@ set(RABCL_M5_DIR ${CMAKE_CURRENT_SOURCE_DIR}/..)
 add_executable(rabcl_m5_test
   ${RABCL_M5_DIR}/src/corep4x/board_power.cpp
   ${RABCL_M5_DIR}/src/corep4x/display.cpp
+  ${RABCL_M5_DIR}/src/corep4x/display_ui.cpp
   ${RABCL_M5_DIR}/src/corep4x/touch.cpp
   fakes/fake_state.cpp
   test_board_power.cpp
   test_display.cpp
+  test_display_ui.cpp
   test_touch.cpp
 )
 # fakes を先頭に置き、本物の ESP-IDF と M5Stack のライブラリのヘッダの代わりに差し替える

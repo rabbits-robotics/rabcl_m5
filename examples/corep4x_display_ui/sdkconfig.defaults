@@ -1,0 +1,35 @@
+# rabcl_m5 example（corep4x_display_ui）の sdkconfig.defaults
+# M5Stack CoreP4X（ESP32-P4）で動かすための設定
+
+# フラッシュ 16MB（CoreP4X）
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_ESPTOOLPY_HEADER_FLASHSIZE_UPDATE=y
+
+# 起動できるチップの版の下限を v3.0 にする（CoreP4X の ESP32-P4NRW32X は v3.x）
+# ESP-IDF の既定は v3.1 で、そのままだと v3.0 のチップでは起動を拒否する。出荷時ファームウェアも v3.0 にしている
+CONFIG_ESP32P4_REV_MIN_300=y
+
+# コンソールは USB-Serial-JTAG（側面の USB-C）。UART0 へのログ出力は無効化
+# （G37 = UART0 TX は M5-Bus に出ているストラップピンなので、ログを出さない）
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
+
+# main タスクのスタック。既定の 3584 B だと引数の多い printf で溢れる
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+
+# 液晶の画面のバッファは PSRAM に置かれる（ESP-IDF のドライバの決まり）。メモリの試験は、起動を遅らせるので切る
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MEMTEST=n
+# PSRAM は、PSRAM を指定した確保だけに使う
+CONFIG_SPIRAM_USE_CAPS_ALLOC=y
+# PSRAM が見つからなくても、起動を止めない（画面だけが出なくなる）
+CONFIG_SPIRAM_IGNORE_NOTFOUND=y
+
+# LVGL。メモリは C ライブラリの malloc から取る（LVGL の中の固定の領域を使わない）
+CONFIG_LV_USE_CLIB_MALLOC=y
+# 描画のバッファの境界と、重ね描きのバッファの大きさ。画像の回転と合成をチップの回路（PPA）で行うのに要る
+CONFIG_LV_DRAW_BUF_ALIGN=64
+CONFIG_LV_DRAW_LAYER_SIMPLE_BUF_SIZE=65536
+CONFIG_LV_USE_PPA=y
+CONFIG_LV_USE_PPA_IMG=y
+CONFIG_LVGL_PORT_ENABLE_PPA=y
